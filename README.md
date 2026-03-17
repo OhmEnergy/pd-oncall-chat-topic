@@ -34,7 +34,7 @@ at the company.
 3. Deploy CloudFormation
   - Clone repo
   - Modify 2 variables for your AWS Environment
-    ([Makefile#L3-L6](https://github.com/PagerDuty/pd-oncall-chat-topic/blob/master/Makefile#L3-L6))
+    ([Makefile#L6-L8](https://github.com/PagerDuty/pd-oncall-chat-topic/blob/master/Makefile#L6-L8))
   - `make deploy`
 4. Write API Keys to EC2 SSM Parameter Store.
   - The lambda function expects certain key names by default so the following

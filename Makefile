@@ -1,30 +1,45 @@
 STACKNAME_BASE=pagerduty-oncall-chat-topic
+USER:=$(shell whoami)
+ACCOUNT:=$(shell aws sts get-caller-identity --query 'Account' | cut -d\" -f2)
 
 # if REGION is changed, use table in https://aws.amazon.com/blogs/compute/upcoming-changes-to-the-python-sdk-in-aws-lambda/ to update ChatTopicFunction lambda layer value
-REGION="ca-central-1"
+REGION=eu-west-1
 # Bucket created in REGION that is used for deployment (`pd-oncall-chat-topic` is already used)
-BUCKET=$(STACKNAME_BASE)
+BUCKET:=$(STACKNAME_BASE)-$(ACCOUNT)
 
 SSMKeyArn=$(shell aws kms --region $(REGION) describe-key --key-id alias/aws/ssm --query KeyMetadata.Arn)
 MD5=$(shell md5sum lambda/*.py | md5sum | cut -d ' ' -f 1)
+
+PRIVATE := bootstrap deploy discover put-pd-key put-slack-key
+
+ifneq ($(filter $(PRIVATE),$(MAKECMDGOALS)),)
+    $(error Target(s) "$(filter $(PRIVATE),$(MAKECMDGOALS))" cannot be called directly)
+endif
+
+personalise:
+	$(eval STACKNAME_BASE=${STACKNAME_BASE}-${USER})
+	$(eval BUCKET=${BUCKET}-${USER})
+
+bootstrap:
+	aws cloudformation deploy \
+    	--template-file deployment.yml \
+    	--stack-name $(STACKNAME_BASE) \
+    	--region $(REGION) \
+    	--parameter-overrides \
+    	"Bucket=$(BUCKET)" \
+    	"md5=$(MD5)" \
+    	"SSMKeyArn"=$(SSMKeyArn) \
+    	"PDSSMKeyName"=$(STACKNAME_BASE) \
+    	"SlackSSMKeyName"=$(STACKNAME_BASE)-slack \
+    	--capabilities CAPABILITY_IAM || exit 0
 
 deploy:
 	cd lambda && \
 		zip -r9 /tmp/deployment.zip *.py && \
 		aws s3 cp --region $(REGION) /tmp/deployment.zip \
 			s3://$(BUCKET)/$(MD5) && \
-		rm -rf /tmp/deployment.zip
-	aws cloudformation deploy \
-		--template-file deployment.yml \
-		--stack-name $(STACKNAME_BASE) \
-		--region $(REGION) \
-		--parameter-overrides \
-		"Bucket=$(BUCKET)" \
-		"md5=$(MD5)" \
-		"SSMKeyArn"=$(SSMKeyArn) \
-		"PDSSMKeyName"=$(STACKNAME_BASE) \
-		"SlackSSMKeyName"=$(STACKNAME_BASE)-slack \
-		--capabilities CAPABILITY_IAM || exit 0
+		rm -rf /tmp/deployment.zip;
+	bootstrap
 
 discover:
 	aws cloudformation --region $(REGION) \
@@ -36,3 +51,23 @@ put-pd-key:
 	./scripts/put-ssm.sh $(STACKNAME_BASE) $(STACKNAME_BASE) $(REGION)
 put-slack-key:
 	./scripts/put-ssm.sh $(STACKNAME_BASE)-slack $(STACKNAME_BASE) $(REGION)
+
+bootstrap-personal: personalise bootstrap
+
+bootstrap-prod: bootstrap
+
+deploy-personal: personalise deploy
+
+deploy-prod: deploy
+
+discover-personal: personalise discover
+
+discover-prod: discover
+
+put-pd-key-personal: personalise put-pd-key
+
+put-pd-key-prod: put-pd-key
+
+put-slack-key-personal: personalise put-slack-key
+
+put-slack-key-prod: put-slack-key
